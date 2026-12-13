@@ -10,6 +10,7 @@ import {
 } from './story/math';
 import { StoryEngine } from './story/engine';
 import { BarRenderer } from './video/renderer';
+import { AtelierDrawer } from './ui/drawer';
 
 interface LenisInstance {
   scroll: number;
@@ -66,10 +67,15 @@ function bootstrap(): void {
   const t2 = getEl<HTMLElement>('t2');
   const t3 = getEl<HTMLElement>('t3');
   const t4 = getEl<HTMLElement>('t4');
+  const h2 = getEl<HTMLHeadingElement>('h2');
+  const c2 = getEl<HTMLDivElement>('c2');
+  const h3 = getEl<HTMLHeadingElement>('h3');
+  const c3 = getEl<HTMLDivElement>('c3');
   const g4 = getEl<HTMLDivElement>('g4');
   const g5 = getEl<HTMLDivElement>('g5');
   const h5a = getEl<HTMLHeadingElement>('h5a');
   const h5b = getEl<HTMLHeadingElement>('h5b');
+  const chev4 = getEl<HTMLButtonElement>('chev4');
   const shadowEl = getEl<HTMLDivElement>('shadow');
   const navEl = getEl<HTMLElement>('nav');
   const canvas = getEl<HTMLCanvasElement>('gl');
@@ -78,25 +84,38 @@ function bootstrap(): void {
   const autostart = params.get('autostart') === '1';
   const reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
 
-  // Prevent default on all in-page '#' links (§4)
-  document.querySelectorAll<HTMLAnchorElement>('a[href="#"]').forEach((a) => {
-    a.addEventListener('click', (e) => e.preventDefault());
-  });
-
   // Reset scroll to top on load so the story always opens cleanly at section 1
   if ('scrollRestoration' in history) {
     history.scrollRestoration = 'manual';
   }
   window.scrollTo(0, 0);
 
-  // Initialize Lenis 1.1.13 (§6)
-  const lenis = new window.Lenis({
-    duration: 1.25,
-    easing: (t) => Math.min(1, 1.001 - Math.pow(2, -10 * t)),
-    smoothWheel: true,
-    wheelMultiplier: 1,
-    autoRaf: false,
-  });
+  // Initialize Lenis 1.1.13 (§6) with native-scroll fallback if vendor script fails
+  const lenis: LenisInstance = window.Lenis
+    ? new window.Lenis({
+        duration: 1.25,
+        easing: (t) => Math.min(1, 1.001 - Math.pow(2, -10 * t)),
+        smoothWheel: true,
+        wheelMultiplier: 1,
+        autoRaf: false,
+      })
+    : {
+        get scroll() {
+          return window.scrollY;
+        },
+        velocity: 0,
+        raf: () => {},
+        stop: () => {
+          document.documentElement.classList.add('lenis-stopped');
+        },
+        start: () => {
+          document.documentElement.classList.remove('lenis-stopped');
+        },
+        scrollTo: (targetY: number) => {
+          window.scrollTo({ top: targetY, behavior: 'smooth' });
+        },
+        resize: () => {},
+      };
   lenis.stop();
 
   const engine = new StoryEngine(
@@ -117,6 +136,78 @@ function bootstrap(): void {
   }
 
   let layout: LayoutMetrics = computeLayout(window.innerWidth, window.innerHeight);
+
+  const drawer = new AtelierDrawer({
+    onJumpSection: (sec) => {
+      engine.jumpToSection(
+        sec,
+        lenis.scroll,
+        layout.H,
+        layout.MAXA,
+        layout.isMobile,
+        performance.now()
+      );
+    },
+  });
+
+  // Wire nav links so clicking them on static GitHub Pages subpaths smoothly navigates in-app
+  document.querySelectorAll<HTMLAnchorElement>('#nav a[data-nav]').forEach((a) => {
+    a.addEventListener('click', (e) => {
+      e.preventDefault();
+      const target = a.dataset.nav;
+      const now = performance.now();
+      if (target === 'home') {
+        drawer.close();
+        engine.jumpToSection(1, lenis.scroll, layout.H, layout.MAXA, layout.isMobile, now);
+      } else if (target === 'story') {
+        drawer.close();
+        engine.jumpToSection(2, lenis.scroll, layout.H, layout.MAXA, layout.isMobile, now);
+      } else if (target === 'inside') {
+        drawer.close();
+        engine.jumpToSection(5, lenis.scroll, layout.H, layout.MAXA, layout.isMobile, now);
+      } else if (target === 'shop') {
+        drawer.openChapter(1);
+      } else if (target === 'cellar') {
+        drawer.openChapter(2);
+      } else if (target === 'gifts') {
+        drawer.openChapter(4);
+      } else if (target === 'visit') {
+        drawer.openChat();
+      }
+    });
+  });
+
+  // Wire '#' CTA buttons to open contextual chapter notes instead of dead clicks
+  document.querySelectorAll<HTMLAnchorElement>('a[href="#"]').forEach((a) => {
+    a.addEventListener('click', (e) => {
+      e.preventDefault();
+      const sec = Number(a.dataset.chapter || 1);
+      drawer.openChapter(sec);
+    });
+  });
+
+  // Wire chat, bag, search, and mobile burger buttons
+  document.querySelectorAll<HTMLButtonElement>('.chat').forEach((btn) => {
+    btn.addEventListener('click', () => drawer.openChat());
+  });
+  getEl<HTMLButtonElement>('bag-btn').addEventListener('click', () => drawer.openBag());
+  getEl<HTMLButtonElement>('search-btn').addEventListener('click', () => drawer.openSearch());
+  getEl<HTMLButtonElement>('burger-btn').addEventListener('click', () => drawer.openMenu());
+
+  // Wire interactive chapter progress dashes
+  document.querySelectorAll<HTMLButtonElement>('.dash-btn').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const sec = Number(btn.dataset.sec || 1) as 1 | 2 | 3 | 4 | 5;
+      engine.jumpToSection(
+        sec,
+        lenis.scroll,
+        layout.H,
+        layout.MAXA,
+        layout.isMobile,
+        performance.now()
+      );
+    });
+  });
 
   const renderer = new BarRenderer(canvas, {
     onDecodedProgress: (count) => {
@@ -172,7 +263,6 @@ function bootstrap(): void {
     } else {
       startReveal();
     }
-    // 2.5s failsafe forces opacity 1 (§7.5)
     window.setTimeout(forceRevealVisible, 2500);
   }
 
@@ -245,6 +335,7 @@ function bootstrap(): void {
   window.addEventListener(
     'wheel',
     (e: WheelEvent) => {
+      if (drawer.isOpen()) return;
       const res = engine.handleWheel(
         e.deltaX,
         e.deltaY,
@@ -267,7 +358,7 @@ function bootstrap(): void {
   window.addEventListener(
     'touchstart',
     (e: TouchEvent) => {
-      if (e.touches.length !== 1) return;
+      if (drawer.isOpen() || e.touches.length !== 1) return;
       touchStartX = e.touches[0].clientX;
       touchStartY = e.touches[0].clientY;
       touchActive = true;
@@ -278,6 +369,7 @@ function bootstrap(): void {
   window.addEventListener(
     'touchmove',
     (e: TouchEvent) => {
+      if (drawer.isOpen()) return;
       if (engine.isScrollLocked()) {
         e.preventDefault();
       }
@@ -288,7 +380,7 @@ function bootstrap(): void {
   window.addEventListener(
     'touchend',
     (e: TouchEvent) => {
-      if (!touchActive || e.changedTouches.length === 0) return;
+      if (drawer.isOpen() || !touchActive || e.changedTouches.length === 0) return;
       touchActive = false;
       const dx = touchStartX - e.changedTouches[0].clientX;
       const dy = touchStartY - e.changedTouches[0].clientY;
@@ -299,24 +391,30 @@ function bootstrap(): void {
     { passive: true }
   );
 
-  // Keyboard listener (§7.4)
+  // Smooth keyboard navigation across all 5 sections (§7.4 + smooth Phase A glide)
   window.addEventListener('keydown', (e: KeyboardEvent) => {
+    if (drawer.isOpen()) return;
     const isForward =
       e.key === 'ArrowDown' || e.key === 'PageDown' || e.code === 'Space' || e.key === ' ';
     const isBack = e.key === 'ArrowUp' || e.key === 'PageUp';
     if (!isForward && !isBack) return;
 
-    if (!engine.introDone) {
-      e.preventDefault();
-      return;
-    }
+    e.preventDefault();
+    if (!engine.introDone) return;
 
-    if (engine.state > 3 || engine.anim) {
-      e.preventDefault();
-      engine.handleDiscreteGesture(isForward ? 1 : -1, performance.now());
-    } else if (isForward && engine.atBottom) {
-      e.preventDefault();
-      engine.handleDiscreteGesture(1, performance.now());
+    const now = performance.now();
+    if (isForward) {
+      if (engine.state === 5 && !engine.anim) return;
+      engine.nextSection(
+        lenis.scroll,
+        layout.H,
+        layout.NAVH,
+        layout.MAXA,
+        layout.isMobile,
+        now
+      );
+    } else {
+      engine.prevSection(lenis.scroll, layout.H, layout.MAXA, layout.isMobile, now);
     }
   });
 
@@ -324,6 +422,7 @@ function bootstrap(): void {
   let prevNow = performance.now();
   let lastNavBg = '';
   let lastNavColor = '';
+  let lastChevTop = false;
 
   function tick(now: number): void {
     lenis.raf(now);
@@ -337,7 +436,15 @@ function bootstrap(): void {
 
     engine.update(dt, now, sc, vel, H, H2, MAXA);
 
-    const vis = computeFrameVisuals(sc, H, H2, NAVH, engine.P3, engine.P4);
+    const vis = computeFrameVisuals(
+      sc,
+      H,
+      H2,
+      NAVH,
+      engine.P3,
+      engine.P4,
+      reducedMotion
+    );
 
     // Move background and text panels via translate3d only
     setPanelTransform(bg1, vis.p1Y, vis.p1Vis);
@@ -348,6 +455,21 @@ function bootstrap(): void {
     setPanelTransform(t3, vis.p3Y, vis.p3Vis);
     setPanelTransform(bg4, vis.p4Y, vis.p4Vis);
     setPanelTransform(t4, vis.p4Y, vis.p4Vis);
+
+    // Scroll-linked typography reveal on Sections 2 & 3 as user scrolls downward
+    if (vis.p2Vis) {
+      h2.style.opacity = String(vis.s2HeadOp);
+      h2.style.transform = `translate3d(0, ${vis.s2HeadY}px, 0)`;
+      c2.style.opacity = String(vis.s2CopyOp);
+      c2.style.transform = `translate3d(0, ${vis.s2CopyY}px, 0)`;
+    }
+
+    if (vis.p3Vis) {
+      h3.style.opacity = String(vis.s3HeadOp);
+      h3.style.transform = `translate3d(0, ${vis.s3HeadY}px, 0)`;
+      c3.style.opacity = String(vis.s3CopyOp);
+      c3.style.transform = `translate3d(0, ${vis.s3CopyY}px, 0)`;
+    }
 
     // Sections 4 & 5 internal copy cross-transitions
     if (vis.p4Vis) {
@@ -363,10 +485,19 @@ function bootstrap(): void {
       h5b.style.opacity = String(vis.h5bOpacity);
     }
 
-    // Instant nav color switch (§8)
+    // Rotate section 4/5 chevron upward when resting on section 5 ("Back to top")
+    const isChevTop = engine.state === 5 && engine.P4 > 0.85;
+    if (isChevTop !== lastChevTop) {
+      lastChevTop = isChevTop;
+      chev4.classList.toggle('is-top', isChevTop);
+      chev4.setAttribute('aria-label', isChevTop ? 'Back to top' : 'Next section');
+    }
+
+    // Instant nav color switch (§8) + sync drawer theme
     if (vis.navBg !== lastNavBg) {
       navEl.style.background = vis.navBg;
       lastNavBg = vis.navBg;
+      drawer.setTheme(vis.navDark);
     }
     if (vis.navColor !== lastNavColor) {
       navEl.style.color = vis.navColor;

@@ -15,7 +15,12 @@
     />
     <meta property="og:type" content="website" />
     <meta name="twitter:card" content="summary_large_image" />
-    <script src="https://unpkg.com/lenis@1.1.13/dist/lenis.min.js"></script>
+    <link
+      rel="icon"
+      type="image/svg+xml"
+      href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='14' fill='%238E2A2C'/%3E%3Ctext x='50%25' y='54%25' dominant-baseline='middle' text-anchor='middle' font-family='Georgia,serif' font-size='36' fill='%23F6EADB'%3EM%3C/text%3E%3C/svg%3E"
+    />
+    <script src="./vendor/lenis.min.js"></script>
   </head>
   <body>
     <div id="spacer" aria-hidden="true"></div>
@@ -38,7 +43,7 @@
           <p>
             A hollow chocolate shell,<br />crafted to be broken.<br />Pure chocolate. Endless possibility.
           </p>
-          <a href="#" class="btn">SHOP NOW</a>
+          <a href="#" class="btn" data-chapter="1">SHOP NOW</a>
         </div>
         <button type="button" class="chev reveal" aria-label="Next section">
           <svg viewBox="0 0 16 34" fill="none" aria-hidden="true">
@@ -51,8 +56,12 @@
             />
           </svg>
         </button>
-        <div class="dash reveal" aria-hidden="true">
-          <i class="on"></i><i></i><i></i><i></i><i></i>
+        <div class="dash reveal" role="group" aria-label="Story chapters">
+          <button type="button" class="dash-btn on" data-sec="1" aria-label="Section 1: Break the Ordinary" aria-current="step"><i></i></button>
+          <button type="button" class="dash-btn" data-sec="2" aria-label="Section 2: Red at Heart"><i></i></button>
+          <button type="button" class="dash-btn" data-sec="3" aria-label="Section 3: Curls Within"><i></i></button>
+          <button type="button" class="dash-btn" data-sec="4" aria-label="Section 4: Sealed in Chocolate"><i></i></button>
+          <button type="button" class="dash-btn" data-sec="5" aria-label="Section 5: Cherry Inside"><i></i></button>
         </div>
         <button type="button" class="chat dark reveal" aria-label="Chat with Morello House">
           <svg viewBox="0 0 24 24" aria-hidden="true">
@@ -68,12 +77,12 @@
       </section>
 
       <section class="tp t2" id="t2" aria-label="Section 2: Red at Heart">
-        <h1>RED AT<br />HEART</h1>
-        <div class="copy">
+        <h1 id="h2">RED AT<br />HEART</h1>
+        <div class="copy" id="c2">
           <p>
             The same hollow shell, filled<br />with our signature kirsch cherry.<br />Bold flavour. Real ingredients.
           </p>
-          <a href="#" class="btn">READ MORE</a>
+          <a href="#" class="btn" data-chapter="2">READ MORE</a>
         </div>
         <button type="button" class="chev" aria-label="Next section">
           <svg viewBox="0 0 16 34" fill="none" aria-hidden="true">
@@ -86,8 +95,12 @@
             />
           </svg>
         </button>
-        <div class="dash" aria-hidden="true">
-          <i></i><i class="on"></i><i></i><i></i><i></i>
+        <div class="dash" role="group" aria-label="Story chapters">
+          <button type="button" class="dash-btn" data-sec="1" aria-label="Section 1: Break the Ordinary"><i></i></button>
+          <button type="button" class="dash-btn on" data-sec="2" aria-label="Section 2: Red at Heart" aria-current="step"><i></i></button>
+          <button type="button" class="dash-btn" data-sec="3" aria-label="Section 3: Curls Within"><i></i></button>
+          <button type="button" class="dash-btn" data-sec="4" aria-label="Section 4: Sealed in Chocolate"><i></i></button>
+          <button type="button" class="dash-btn" data-sec="5" aria-label="Section 5: Cherry Inside"><i></i></button>
         </div>
         <button type="button" class="chat light" aria-label="Chat with Morello House">
           <svg viewBox="0 0 24 24" aria-hidden="true">
@@ -100,12 +113,12 @@
       </section>
 
       <section class="tp t3" id="t3" aria-label="Section 3: Curls Within">
-        <h1>CURLS<br />WITHIN</h1>
-        <div class="copy">
+        <h1 id="h3">CURLS<br />WITHIN</h1>
+        <div class="copy" id="c3">
           <p>
             Every cherry tucked under<br />curls of dark chocolate.<br />Texture meets temptation.
           </p>
-          <a href="#" class="btn fill">READ MORE</a>
+          <a href="#" class="btn fill" data-chapter="3">READ MORE</a>
         </div>
         <button type="button" class="chev" aria-label="Next section">
           <svg viewBox="0 0 16 34" fill="none" aria-hidden="true">
@@ -118,8 +131,12 @@
             />
           </svg>
         </button>
-        <div class="dash" aria-hidden="true">
-          <i></i><i></i><i class="on"></i><i></i><i></i>
+        <div class="dash" role="group" aria-label="Story chapters">
+          <button type="button" class="dash-btn" data-sec="1" aria-label="Section 1: Break the Ordinary"><i></i></button>
+          <button type="button" class="dash-btn" data-sec="2" aria-label="Section 2: Red at Heart"><i></i></button>
+          <button type="button" class="dash-btn on" data-sec="3" aria-label="Section 3: Curls Within" aria-current="step"><i></i></button>
+          <button type="button" class="dash-btn" data-sec="4" aria-label="Section 4: Sealed in Chocolate"><i></i></button>
+          <button type="button" class="dash-btn" data-sec="5" aria-label="Section 5: Cherry Inside"><i></i></button>
         </div>
         <button type="button" class="chat red" aria-label="Chat with Morello House">
           <svg viewBox="0 0 24 24" aria-hidden="true">
@@ -138,10 +155,14 @@
             <p>
               A lid of pure chocolate<br />closes over every layer.<br />Nothing escapes until you break it.
             </p>
-            <a href="#" class="btn">READ MORE</a>
+            <a href="#" class="btn" data-chapter="4">READ MORE</a>
           </div>
-          <div class="dash" aria-hidden="true">
-            <i></i><i></i><i></i><i class="on"></i><i></i>
+          <div class="dash" role="group" aria-label="Story chapters">
+            <button type="button" class="dash-btn" data-sec="1" aria-label="Section 1: Break the Ordinary"><i></i></button>
+            <button type="button" class="dash-btn" data-sec="2" aria-label="Section 2: Red at Heart"><i></i></button>
+            <button type="button" class="dash-btn" data-sec="3" aria-label="Section 3: Curls Within"><i></i></button>
+            <button type="button" class="dash-btn on" data-sec="4" aria-label="Section 4: Sealed in Chocolate" aria-current="step"><i></i></button>
+            <button type="button" class="dash-btn" data-sec="5" aria-label="Section 5: Cherry Inside"><i></i></button>
           </div>
         </div>
 
@@ -152,14 +173,18 @@
             <p>
               Real cherry and kirsch,<br />wrapped in pure chocolate.<br />A little indulgence goes a long way.
             </p>
-            <a href="#" class="btn">READ MORE</a>
+            <a href="#" class="btn" data-chapter="5">READ MORE</a>
           </div>
-          <div class="dash" aria-hidden="true">
-            <i></i><i></i><i></i><i></i><i class="on"></i>
+          <div class="dash" role="group" aria-label="Story chapters">
+            <button type="button" class="dash-btn" data-sec="1" aria-label="Section 1: Break the Ordinary"><i></i></button>
+            <button type="button" class="dash-btn" data-sec="2" aria-label="Section 2: Red at Heart"><i></i></button>
+            <button type="button" class="dash-btn" data-sec="3" aria-label="Section 3: Curls Within"><i></i></button>
+            <button type="button" class="dash-btn" data-sec="4" aria-label="Section 4: Sealed in Chocolate"><i></i></button>
+            <button type="button" class="dash-btn on" data-sec="5" aria-label="Section 5: Cherry Inside" aria-current="step"><i></i></button>
           </div>
         </div>
 
-        <button type="button" class="chev" aria-label="Next section">
+        <button type="button" class="chev" id="chev4" aria-label="Next section">
           <svg viewBox="0 0 16 34" fill="none" aria-hidden="true">
             <path
               d="M2 2l12 15L2 32"
@@ -182,7 +207,7 @@
     </main>
 
     <nav id="nav" aria-label="Main navigation">
-      <button type="button" class="burger" aria-label="Menu">
+      <button type="button" class="burger" id="burger-btn" aria-label="Menu">
         <svg viewBox="0 0 24 24" fill="none" aria-hidden="true">
           <line x1="3" y1="6" x2="21" y2="6" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" />
           <line x1="3" y1="12" x2="21" y2="12" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" />
@@ -191,41 +216,61 @@
       </button>
 
       <div class="nav-links nav-left">
-        <a href="/">Shop</a>
-        <a href="/">Cellar</a>
-        <a href="/">Inside</a>
-        <a href="/">Story</a>
+        <a href="./" data-nav="shop">Shop</a>
+        <a href="./" data-nav="cellar">Cellar</a>
+        <a href="./" data-nav="inside">Inside</a>
+        <a href="./" data-nav="story">Story</a>
       </div>
 
-      <a href="/" class="logo" aria-label="Morello House — Chocolate & Kirsch">
+      <a href="./" class="logo" data-nav="home" aria-label="Morello House — Chocolate & Kirsch">
         <span class="logo-main">MORELLO HOUSE</span>
         <span class="logo-sub">CHOCOLATE &amp; KIRSCH</span>
       </a>
 
       <div class="nav-links nav-right">
-        <a href="/">Home</a>
-        <a href="/">Gifts</a>
-        <a href="/">Visit</a>
+        <a href="./" data-nav="home">Home</a>
+        <a href="./" data-nav="gifts">Gifts</a>
+        <a href="./" data-nav="visit">Visit</a>
       </div>
 
       <div class="nav-icons">
-        <button type="button" class="icon-btn" aria-label="Search">
+        <button type="button" class="icon-btn" id="search-btn" aria-label="Search">
           <svg viewBox="0 0 24 24" fill="none" aria-hidden="true">
             <circle cx="10.5" cy="10.5" r="6.5" stroke="currentColor" stroke-width="1.6" />
             <line x1="15.1" y1="15.1" x2="21" y2="21" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" />
           </svg>
         </button>
-        <button type="button" class="icon-btn" aria-label="Shopping bag">
+        <button type="button" class="icon-btn bag-btn" id="bag-btn" aria-label="Shopping bag">
           <svg viewBox="0 0 24 24" fill="none" aria-hidden="true">
             <path d="M5 8h14l-1 13H6z" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round" />
             <path d="M9 8V6a3 3 0 016 0v2" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" />
           </svg>
+          <span class="bag-badge" id="bag-badge" hidden>0</span>
         </button>
       </div>
 
       <span class="rule rule-l" aria-hidden="true"></span>
       <span class="rule rule-r" aria-hidden="true"></span>
     </nav>
+
+    <div id="drawer-root" class="drawer-root" hidden aria-hidden="true">
+      <div class="drawer-backdrop"></div>
+      <aside class="drawer-panel" role="dialog" aria-modal="true" aria-labelledby="drawer-title">
+        <div class="drawer-head">
+          <div>
+            <div class="drawer-eyebrow"></div>
+            <h2 class="drawer-title" id="drawer-title"></h2>
+          </div>
+          <button type="button" class="drawer-close" aria-label="Close panel">
+            <svg viewBox="0 0 24 24" fill="none" aria-hidden="true">
+              <line x1="5" y1="5" x2="19" y2="19" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" />
+              <line x1="19" y1="5" x2="5" y2="19" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" />
+            </svg>
+          </button>
+        </div>
+        <div class="drawer-body"></div>
+      </aside>
+    </div>
 
     <script type="module" src="/src/main.ts"></script>
   </body>

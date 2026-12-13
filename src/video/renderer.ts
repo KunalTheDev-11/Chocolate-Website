@@ -1,5 +1,5 @@
 import { FPS, TOTAL_FRAMES, clamp, type FrameRect } from '../story/math';
-import { STILL_URL, createDecoderWorker } from './workerSource';
+import { CLIP_URL, STILL_URL, createDecoderWorker } from './workerSource';
 
 const VERT_SRC = `#version 300 es
 in vec2 aPos;
@@ -33,9 +33,9 @@ void main(){
   o=vec4(c*al,al);
 }`;
 
-const LRU_LIMIT = 48;
+const LRU_LIMIT = 64;
 
-type TexSource = HTMLImageElement | ImageBitmap;
+type TexSource = HTMLImageElement | ImageBitmap | HTMLVideoElement;
 
 export interface RendererEvents {
   onDecodedProgress?: (count: number) => void;
@@ -58,6 +58,10 @@ export class BarRenderer {
 
   private stillImg: HTMLImageElement | null = null;
   private stillReady = false;
+
+  private fallbackVideo: HTMLVideoElement | null = null;
+  private fallbackReady = false;
+  private lastFallbackSeek = -1;
 
   private frames: Array<Blob | null> = new Array(TOTAL_FRAMES).fill(null);
   private maxFrameIdx = TOTAL_FRAMES - 1;
@@ -219,16 +223,42 @@ export class BarRenderer {
         } else if (msg.err) {
           this.workerError = String(msg.err);
           this.events.onWorkerError?.(this.workerError);
+          this.initVideoFallback();
         }
       };
       worker.onerror = (err) => {
         this.workerError = err.message || 'Worker error';
         this.events.onWorkerError?.(this.workerError);
+        this.initVideoFallback();
       };
     } catch (err) {
       this.workerError = err instanceof Error ? err.message : String(err);
       this.events.onWorkerError?.(this.workerError);
+      this.initVideoFallback();
     }
+  }
+
+  private initVideoFallback(): void {
+    if (this.fallbackVideo) return;
+    const vid = document.createElement('video');
+    vid.crossOrigin = 'anonymous';
+    vid.muted = true;
+    vid.playsInline = true;
+    vid.preload = 'auto';
+    vid.addEventListener('loadeddata', () => {
+      this.fallbackReady = true;
+      this.dirty = true;
+      if (this.decodedCount < 56) {
+        this.decodedCount = 56;
+        this.events.onDecodedProgress?.(this.decodedCount);
+      }
+    });
+    vid.addEventListener('seeked', () => {
+      this.dirty = true;
+    });
+    vid.src = CLIP_URL;
+    vid.load();
+    this.fallbackVideo = vid;
   }
 
   resize(W: number, H: number): void {
@@ -315,13 +345,43 @@ export class BarRenderer {
     const gl = this.gl;
     if (!gl || !this.prog || !this.texA || !this.texB) return;
 
+    // Cross-browser HTMLVideoElement fallback if WebCodecs worker failed
+    if (this.fallbackVideo && this.fallbackReady) {
+      const targetT = clamp(ct, 0, 12.2);
+      if (
+        !this.fallbackVideo.seeking &&
+        Math.abs(targetT - this.lastFallbackSeek) > 0.025
+      ) {
+        this.lastFallbackSeek = targetT;
+        this.fallbackVideo.currentTime = targetT;
+      }
+      this.uploadTexture(gl, 0, this.texA, this.fallbackVideo);
+      this.uploadTexture(gl, 1, this.texB, this.fallbackVideo);
+      this.uploadedA = this.fallbackVideo;
+      this.uploadedB = this.fallbackVideo;
+      gl.useProgram(this.prog);
+      gl.clear(gl.COLOR_BUFFER_BIT);
+      gl.uniform4f(this.locRect, rect.x, rect.y, rect.w, rect.h);
+      gl.uniform2f(this.locRes, W, H);
+      gl.uniform1f(this.locMix, 0);
+      gl.uniform1f(this.locExt, uExt);
+      gl.uniform1f(this.locDark, uDark);
+      gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
+      return;
+    }
+
     const f = clamp(ct * FPS, 0, this.maxFrameIdx);
     const i0 = Math.floor(f);
     const i1 = Math.min(i0 + 1, this.maxFrameIdx);
     const mixVal = f - i0;
 
-    // Look-ahead decode window: i - 3 .. i + 8 (§9.1)
-    for (let j = i0 - 3; j <= i0 + 8; j++) {
+    // Forward-prioritized decode window: current pair first, then ahead (+2..+14), then behind (-1..-3)
+    this.requestBitmap(i0);
+    this.requestBitmap(i1);
+    for (let j = i0 + 2; j <= i0 + 14; j++) {
+      this.requestBitmap(j);
+    }
+    for (let j = i0 - 1; j >= i0 - 3; j--) {
       this.requestBitmap(j);
     }
 

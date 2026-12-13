@@ -5,14 +5,22 @@ export const STILL_URL =
   'https://images.higgs.ai/?default=1&output=webp&url=https%3A%2F%2Fd8j0ntlcm91z4.cloudfront.net%2Fuser_38xzZboKViGWJOttwIXH07lWA1P%2Fhf_20261210_171720_a6fb38d4-4bf8-4a45-b2ae-01b97577a138.png&w=810&q=85';
 
 export function createDecoderWorker(): Worker {
+  const localMp4boxUrl = new URL('./vendor/mp4box.all.min.js', document.baseURI).href;
+  const cdnMp4boxUrl = 'https://unpkg.com/mp4box@0.5.2/dist/mp4box.all.min.js';
+
   const workerCode = `
 'use strict';
-importScripts('https://unpkg.com/mp4box@0.5.2/dist/mp4box.all.min.js');
+try {
+  importScripts(${JSON.stringify(localMp4boxUrl)});
+} catch (_e) {
+  importScripts(${JSON.stringify(cdnMp4boxUrl)});
+}
 
 const CLIP_URL = ${JSON.stringify(CLIP_URL)};
 const FPS = 25;
 const OUT_W = 810;
 const OUT_H = 1080;
+const POOL_SIZE = 4;
 
 async function run() {
   if (typeof VideoDecoder === 'undefined' || typeof OffscreenCanvas === 'undefined') {
@@ -66,46 +74,64 @@ async function run() {
     throw new Error('Demux produced no video samples');
   }
 
-  const canvas = new OffscreenCanvas(OUT_W, OUT_H);
-  const ctx = canvas.getContext('2d');
-  if (!ctx) throw new Error('2D OffscreenCanvas unavailable');
+  // Pool of OffscreenCanvas encoders so JPEG encoding runs concurrently across browser threads
+  const freeCanvases = [];
+  for (let p = 0; p < POOL_SIZE; p++) {
+    const c = new OffscreenCanvas(OUT_W, OUT_H);
+    const ctx = c.getContext('2d');
+    if (!ctx) throw new Error('2D OffscreenCanvas unavailable');
+    freeCanvases.push({ c, ctx });
+  }
 
   const encodeQueue = [];
-  let draining = false;
+  let activeEncodes = 0;
   let encodeError = null;
   let drainResolvers = [];
 
   function notifyDrained() {
-    if (!draining && encodeQueue.length === 0) {
+    if (activeEncodes === 0 && encodeQueue.length === 0) {
       const list = drainResolvers;
       drainResolvers = [];
       for (let i = 0; i < list.length; i++) list[i]();
     }
   }
 
-  async function drainQueue() {
-    if (draining) return;
-    draining = true;
-    try {
-      while (encodeQueue.length > 0) {
-        const item = encodeQueue.shift();
-        try {
-          ctx.drawImage(item.frame, 0, 0, OUT_W, OUT_H);
-        } finally {
-          item.frame.close();
+  function pumpEncodes() {
+    while (freeCanvases.length > 0 && encodeQueue.length > 0 && !encodeError) {
+      const slot = freeCanvases.pop();
+      const item = encodeQueue.shift();
+      activeEncodes++;
+      try {
+        slot.ctx.drawImage(item.frame, 0, 0, OUT_W, OUT_H);
+      } catch (err) {
+        encodeError = err;
+        try { item.frame.close(); } catch (_) {}
+        freeCanvases.push(slot);
+        activeEncodes--;
+        notifyDrained();
+        return;
+      }
+      item.frame.close();
+
+      slot.c.convertToBlob({ type: 'image/jpeg', quality: 0.9 }).then(
+        (blob) => {
+          self.postMessage({ i: item.i, blob });
+          freeCanvases.push(slot);
+          activeEncodes--;
+          pumpEncodes();
+          notifyDrained();
+        },
+        (err) => {
+          encodeError = err;
+          freeCanvases.push(slot);
+          activeEncodes--;
+          while (encodeQueue.length > 0) {
+            const leftover = encodeQueue.shift();
+            try { leftover.frame.close(); } catch (_) {}
+          }
+          notifyDrained();
         }
-        const blob = await canvas.convertToBlob({ type: 'image/jpeg', quality: 0.9 });
-        self.postMessage({ i: item.i, blob });
-      }
-    } catch (err) {
-      encodeError = err;
-      while (encodeQueue.length > 0) {
-        const leftover = encodeQueue.shift();
-        try { leftover.frame.close(); } catch (_) {}
-      }
-    } finally {
-      draining = false;
-      notifyDrained();
+      );
     }
   }
 
@@ -114,7 +140,7 @@ async function run() {
     output(frame) {
       const i = Math.round((frame.timestamp / 1e6) * FPS);
       encodeQueue.push({ i, frame });
-      drainQueue();
+      pumpEncodes();
     },
     error(err) {
       decodeError = err;
@@ -134,9 +160,9 @@ async function run() {
     if (decodeError) throw decodeError;
     if (encodeError) throw encodeError;
 
-    // Backpressure so VideoFrame pool never overflows
-    while (decoder.decodeQueueSize >= 8 || encodeQueue.length >= 8) {
-      await new Promise((r) => setTimeout(r, 4));
+    // Backpressure so VideoFrame pool stays bounded while feeding all 4 parallel encoders
+    while (decoder.decodeQueueSize >= 16 || encodeQueue.length >= 16) {
+      await new Promise((r) => setTimeout(r, 1));
       if (decodeError) throw decodeError;
       if (encodeError) throw encodeError;
     }
@@ -156,7 +182,7 @@ async function run() {
   if (decodeError) throw decodeError;
   decoder.close();
 
-  if (draining || encodeQueue.length > 0) {
+  if (activeEncodes > 0 || encodeQueue.length > 0) {
     await new Promise((resolve) => {
       drainResolvers.push(resolve);
     });
@@ -174,7 +200,6 @@ run().catch((err) => {
   const blob = new Blob([workerCode], { type: 'application/javascript' });
   const url = URL.createObjectURL(blob);
   const worker = new Worker(url);
-  // Revoke object URL once worker has initialized
   setTimeout(() => URL.revokeObjectURL(url), 5000);
   return worker;
 }

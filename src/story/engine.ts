@@ -9,6 +9,7 @@ export interface StepAnim {
   dur: number;
   elapsed: number;
   unlockLenisOnDone: boolean;
+  onComplete?: () => void;
 }
 
 export interface EngineCallbacks {
@@ -17,13 +18,6 @@ export interface EngineCallbacks {
   scrollTo: (targetY: number, duration: number) => void;
   scheduleTimer: (ms: number, fn: () => void) => number;
   clearTimer: (id: number) => void;
-}
-
-export interface WheelMetrics {
-  scroll: number;
-  velocity: number;
-  MAXA: number;
-  innerHeight: number;
 }
 
 export class StoryEngine {
@@ -45,6 +39,10 @@ export class StoryEngine {
 
   pending: 1 | -1 | null = null;
   private pendingTimer: number | null = null;
+
+  // Target section auto-chain (for dash jump or rewind-to-top)
+  private targetScrollAfterExit: { y: number; duration: number } | null = null;
+  private targetPhaseBAfterScroll: 4 | 5 | null = null;
 
   // Wheel detector state (§7.4)
   private lastWheelEvt = -Infinity;
@@ -106,7 +104,13 @@ export class StoryEngine {
   }
 
   isScrollLocked(): boolean {
-    return !this.introDone || this.state > 3 || this.anim !== null || this.P3 > 0 || this.P4 > 0;
+    return (
+      !this.introDone ||
+      this.state > 3 ||
+      this.anim !== null ||
+      this.P3 > 0 ||
+      this.P4 > 0
+    );
   }
 
   update(
@@ -146,8 +150,10 @@ export class StoryEngine {
         if (want2 && this.Q1 >= 1) this.Q2 = 1;
         else if (!want2 && this.P3 <= 0) this.Q2 = 0;
       } else {
+        // Slightly faster catch-up when user has already scrolled down into section 3
+        const q1Rate = want2 ? 1.35 : 1.0;
         if (want1 && this.Q1 < 1 && this.Q2 <= 0) {
-          this.Q1 += dt / 1.9;
+          this.Q1 += (dt * q1Rate) / 1.9;
         }
         if (!want1 && this.Q2 <= 0 && this.Q1 > 0) {
           this.Q1 -= dt / (1.9 * 0.6);
@@ -166,26 +172,39 @@ export class StoryEngine {
     // 3. Phase B timed step animation (§7.2)
     if (this.anim) {
       this.anim.elapsed += dt;
-      const t = this.anim.dur <= 0 ? 1 : clamp(this.anim.elapsed / this.anim.dur, 0, 1);
+      const t =
+        this.anim.dur <= 0 ? 1 : clamp(this.anim.elapsed / this.anim.dur, 0, 1);
       const val = lerp(this.anim.from, this.anim.to, t);
       if (this.anim.prop === 'P3') this.P3 = val;
       else this.P4 = val;
 
       if (t >= 1) {
-        const unlock = this.anim.unlockLenisOnDone;
+        const finished = this.anim;
         this.anim = null;
-        if (unlock) {
+        if (finished.unlockLenisOnDone) {
           this.cb.startLenis();
+          if (this.targetScrollAfterExit) {
+            const target = this.targetScrollAfterExit;
+            this.targetScrollAfterExit = null;
+            this.cb.scrollTo(target.y, target.duration);
+          }
         }
+        finished.onComplete?.();
       }
     }
 
-    // 4. Track atBottom (§7.4)
-    const nowAtBottom = !this.anim && sc >= MAXA - 2 && Math.abs(velocity) < 0.5;
+    // 4. Track atBottom (§7.4) with smooth settling tolerance
+    const nowAtBottom = !this.anim && sc >= MAXA - 3 && Math.abs(velocity) < 1.2;
     if (nowAtBottom) {
       if (!this.atBottom) {
         this.atBottom = true;
         this.atBottomSince = now;
+      }
+      // If user clicked dash 4 or 5 from Phase A, step forward automatically once curls complete
+      if (this.targetPhaseBAfterScroll && this.state === 3 && this.Q2 >= 1) {
+        const target = this.targetPhaseBAfterScroll;
+        this.targetPhaseBAfterScroll = null;
+        this.stepToPhaseB(target, now);
       }
     } else {
       this.atBottom = false;
@@ -223,8 +242,44 @@ export class StoryEngine {
     );
   }
 
+  private stepToPhaseB(target: 4 | 5, now: number): void {
+    this.clearPendingTimer();
+    this.pending = null;
+    this.state = 4;
+    this.lastStep = now;
+    this.cb.stopLenis();
+    const baseDur = this.reducedMotion ? 0.5 : 1.75;
+    this.anim = {
+      prop: 'P3',
+      from: this.P3,
+      to: 1,
+      dur: baseDur * Math.abs(1 - this.P3),
+      elapsed: 0,
+      unlockLenisOnDone: false,
+      onComplete:
+        target === 5
+          ? () => {
+              this.state = 5;
+              this.lastStep = performance.now();
+              const p4Dur = this.reducedMotion ? 0.5 : 3.2;
+              this.anim = {
+                prop: 'P4',
+                from: this.P4,
+                to: 1,
+                dur: p4Dur * Math.abs(1 - this.P4),
+                elapsed: 0,
+                unlockLenisOnDone: false,
+              };
+            }
+          : undefined,
+    };
+  }
+
   step(dir: 1 | -1, now: number): boolean {
     if (!this.introDone) return false;
+
+    this.targetScrollAfterExit = null;
+    this.targetPhaseBAfterScroll = null;
 
     // In state 3 a backward step is ignored; page scroll handles it.
     if (this.state === 3 && dir < 0) return false;
@@ -238,8 +293,9 @@ export class StoryEngine {
       if (!this.atBottom) return false;
       if (wait > 0 || !this.canStepForwardFrom3(now)) {
         const bottomRemain = Math.max(0, 260 - (now - this.atBottomSince));
+        const q1Remain = this.Q1 < 1 ? ((1 - this.Q1) * 1900) / 1.35 : 0;
         const q2Remain = this.Q2 < 1 ? (1 - this.Q2) * 1000 : 0;
-        this.queuePending(1, Math.max(wait, bottomRemain, q2Remain, 120));
+        this.queuePending(1, Math.max(wait, bottomRemain, q1Remain + q2Remain, 120));
         return false;
       }
       // Execute 3 -> 4
@@ -321,8 +377,9 @@ export class StoryEngine {
   }
 
   /**
-   * Processes a wheel gesture using the exact impulse + sustained rule (§7.4).
-   * Returns { preventDefault, stepped }.
+   * Processes a wheel gesture using the impulse + sustained rule (§7.4).
+   * Continuous downward scrolling at the bottom of Section 3 seamlessly advances
+   * into Section 4 and Section 5 without requiring a pause.
    */
   handleWheel(
     deltaX: number,
@@ -351,8 +408,12 @@ export class StoryEngine {
     }
 
     const prev = this.wheelHistory.slice(-4);
-    const avg = prev.length > 0 ? prev.reduce((a, b) => a + b, 0) / prev.length : 0;
-    const previous = this.wheelHistory.length > 0 ? this.wheelHistory[this.wheelHistory.length - 1] : 0;
+    const avg =
+      prev.length > 0 ? prev.reduce((a, b) => a + b, 0) / prev.length : 0;
+    const previous =
+      this.wheelHistory.length > 0
+        ? this.wheelHistory[this.wheelHistory.length - 1]
+        : 0;
 
     this.wheelHistory.push(mag);
     if (this.wheelHistory.length > 8) {
@@ -363,7 +424,8 @@ export class StoryEngine {
       this.wheelArmed = true;
     }
 
-    const impulse = this.wheelArmed && (prev.length === 0 || mag > avg * 1.35 + 2);
+    const impulse =
+      this.wheelArmed && (prev.length === 0 || mag > avg * 1.35 + 2);
     if (impulse) {
       this.wheelArmed = false;
     }
@@ -376,7 +438,7 @@ export class StoryEngine {
 
     let stepped = false;
     if (this.state === 3 && !this.anim) {
-      if (d > 0 && impulse && this.atBottom) {
+      if (d > 0 && (impulse || sustained) && this.atBottom) {
         stepped = this.step(1, now);
       }
     } else if (this.state > 3 || this.anim) {
@@ -408,6 +470,11 @@ export class StoryEngine {
     now: number
   ): void {
     if (!this.introDone) return;
+    if (this.state === 5 && !this.anim) {
+      // On Section 5, clicking the return chevron smoothly rewinds to Section 1
+      this.jumpToSection(1, sc, H, MAXA, isMobile, now);
+      return;
+    }
     if (this.state > 3 || this.anim) {
       this.step(1, now);
       return;
@@ -423,5 +490,109 @@ export class StoryEngine {
       return;
     }
     this.step(1, now);
+  }
+
+  prevSection(
+    sc: number,
+    H: number,
+    MAXA: number,
+    isMobile: boolean,
+    now: number
+  ): void {
+    if (!this.introDone) return;
+    if (this.state > 3 || this.anim) {
+      this.step(-1, now);
+      return;
+    }
+    const sec2Target = isMobile ? H : H - Math.round(0.28 * H);
+    if (sc > sec2Target + 20) {
+      this.cb.scrollTo(sec2Target, 1.1);
+      return;
+    }
+    if (sc > 4) {
+      this.cb.scrollTo(0, 1.2);
+    }
+  }
+
+  jumpToSection(
+    section: 1 | 2 | 3 | 4 | 5,
+    sc: number,
+    H: number,
+    MAXA: number,
+    isMobile: boolean,
+    now: number
+  ): void {
+    if (!this.introDone) return;
+    this.clearPendingTimer();
+    this.pending = null;
+    this.targetScrollAfterExit = null;
+    this.targetPhaseBAfterScroll = null;
+
+    const sec2Target = isMobile ? H : H - Math.round(0.28 * H);
+
+    if (section === 1 || section === 2 || section === 3) {
+      const targetY = section === 1 ? 0 : section === 2 ? sec2Target : MAXA;
+      if (this.state === 3 && !this.anim && this.P3 <= 0 && this.P4 <= 0) {
+        this.cb.scrollTo(targetY, 1.2);
+        return;
+      }
+      // Smoothly rewind Phase B then scroll to targetY
+      this.targetScrollAfterExit = { y: targetY, duration: 1.2 };
+      this.cb.stopLenis();
+      this.lastStep = now;
+      if (this.P4 > 0) {
+        this.state = 4;
+        const p4Dur = this.reducedMotion ? 0.35 : 3.2 * 0.55;
+        this.anim = {
+          prop: 'P4',
+          from: this.P4,
+          to: 0,
+          dur: p4Dur * this.P4,
+          elapsed: 0,
+          unlockLenisOnDone: false,
+          onComplete: () => {
+            this.state = 3;
+            const p3Dur = this.reducedMotion ? 0.35 : 1.75 * 0.55;
+            this.anim = {
+              prop: 'P3',
+              from: this.P3,
+              to: 0,
+              dur: p3Dur * this.P3,
+              elapsed: 0,
+              unlockLenisOnDone: true,
+            };
+          },
+        };
+      } else {
+        this.state = 3;
+        const p3Dur = this.reducedMotion ? 0.35 : 1.75 * 0.6;
+        this.anim = {
+          prop: 'P3',
+          from: this.P3,
+          to: 0,
+          dur: p3Dur * this.P3,
+          elapsed: 0,
+          unlockLenisOnDone: true,
+        };
+      }
+      return;
+    }
+
+    // Target is section 4 or 5
+    if (this.state === 3 && !this.anim) {
+      if (sc < MAXA - 3 || this.Q2 < 1) {
+        this.targetPhaseBAfterScroll = section;
+        this.cb.scrollTo(MAXA, 1.0);
+      } else {
+        this.stepToPhaseB(section, now);
+      }
+      return;
+    }
+
+    if (section === 4 && this.state === 5) {
+      this.step(-1, now);
+    } else if (section === 5 && this.state === 4) {
+      this.step(1, now);
+    }
   }
 }

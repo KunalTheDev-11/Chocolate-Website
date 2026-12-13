@@ -299,3 +299,57 @@ test('nextSection advances from section 1 -> 2 -> 3 -> 4 -> 5 without looping', 
   assert.equal(eng.state, 4);
 });
 
+test('continuous downward mouse wheel seamlessly steps 3 -> 4 at bottom', () => {
+  const mock = createMockCallbacks();
+  const eng = new StoryEngine(mock.cb, false);
+  eng.completeIntroImmediately();
+  const H = 900, H2 = 585, MAXA = 1485;
+
+  // Simulate continuous constant-delta downward wheel ticks while scrolling to bottom
+  eng.handleWheel(0, 100, 0, H, 1000);
+  eng.handleWheel(0, 100, 0, H, 1050);
+
+  // Reach bottom and finish Q1 + Q2
+  for (let i = 0; i < 30; i++) eng.update(0.1, 1100 + i * 100, MAXA, 0, H, H2, MAXA);
+  assert.equal(eng.atBottom, true);
+  assert.equal(eng.Q2, 1);
+
+  // Another constant-delta downward wheel tick (gap < 180ms, no pause) triggers sustained step!
+  const res = eng.handleWheel(0, 100, 0, H, 4120);
+  assert.equal(res.stepped, true);
+  assert.equal(eng.state, 4);
+});
+
+test('section 2 and 3 scroll reveals settle at opacity 1 and translateY 0', () => {
+  const H = 900, H2 = 585, NAVH = 74, MAXA = 1485;
+  const vTop = computeFrameVisuals(0, H, H2, NAVH, 0, 0, false);
+  assert.ok(vTop.s2HeadY > 0);
+  const vSec2 = computeFrameVisuals(648, H, H2, NAVH, 0, 0, false);
+  assert.equal(vSec2.s2HeadOp, 1);
+  assert.equal(vSec2.s2HeadY, 0);
+  const vSec3 = computeFrameVisuals(MAXA, H, H2, NAVH, 0, 0, false);
+  assert.equal(vSec3.s3HeadOp, 1);
+  assert.equal(vSec3.s3HeadY, 0);
+  assert.equal(vSec3.s3CopyOp, 1);
+  assert.equal(vSec3.s3CopyY, 0);
+});
+
+test('jumpToSection from section 5 rewinds cleanly back to section 1', () => {
+  const mock = createMockCallbacks();
+  const eng = new StoryEngine(mock.cb, true);
+  const H = 900, H2 = 585, MAXA = 1485;
+  eng.state = 5;
+  eng.P3 = 1;
+  eng.P4 = 1;
+
+  eng.jumpToSection(1, MAXA, H, MAXA, false, 1000);
+  // Finish P4 -> 0 then P3 -> 0
+  for (let i = 0; i < 12; i++) eng.update(0.1, 1100 + i * 100, MAXA, 0, H, H2, MAXA);
+  assert.equal(eng.state, 3);
+  assert.equal(eng.P4, 0);
+  assert.equal(eng.P3, 0);
+  assert.equal(mock.isLenisStopped(), false);
+  assert.equal(mock.scrollCalls[mock.scrollCalls.length - 1].targetY, 0);
+});
+
+

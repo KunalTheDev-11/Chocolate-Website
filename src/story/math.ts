@@ -237,6 +237,14 @@ export interface FrameVisuals {
   g5Vis: boolean;
   h5aOpacity: number;
   h5bOpacity: number;
+  s2HeadOp: number;
+  s2HeadY: number;
+  s2CopyOp: number;
+  s2CopyY: number;
+  s3HeadOp: number;
+  s3HeadY: number;
+  s3CopyOp: number;
+  s3CopyY: number;
   navDark: boolean;
   navBg: string;
   navColor: string;
@@ -248,7 +256,8 @@ export function computeFrameVisuals(
   H2: number,
   NAVH: number,
   P3: number,
-  P4: number
+  P4: number,
+  reducedMotion = false
 ): FrameVisuals {
   const top2 = H - sc;
   const top3 = H + H2 - sc;
@@ -280,6 +289,23 @@ export function computeFrameVisuals(
   const h5aOpacity = 1 - yCross;
   const h5bOpacity = yCross;
 
+  // Scroll-linked typography reveals on downward scroll (resting at opacity 1, translateY 0)
+  const s2P = reducedMotion ? 1 : seg(sc, H * 0.14, H * 0.62);
+  const s2PCopy = reducedMotion ? 1 : seg(sc, H * 0.22, H * 0.7);
+  const s2HeadOp = lerp(0.12, 1, ss(s2P));
+  const s2HeadY = (1 - eo3(s2P)) * 28;
+  const s2CopyOp = lerp(0.12, 1, ss(s2PCopy));
+  const s2CopyY = (1 - eo3(s2PCopy)) * 22;
+
+  const maxA = H + H2;
+  const s3Start = H2 + H * 0.18;
+  const s3P = reducedMotion ? 1 : seg(sc, s3Start, maxA - H * 0.06);
+  const s3PCopy = reducedMotion ? 1 : seg(sc, s3Start + H * 0.08, maxA);
+  const s3HeadOp = lerp(0.12, 1, ss(s3P));
+  const s3HeadY = (1 - eo3(s3P)) * 28;
+  const s3CopyOp = lerp(0.12, 1, ss(s3PCopy));
+  const s3CopyY = (1 - eo3(s3PCopy)) * 22;
+
   const navDark = c * H > NAVH * 0.5;
   const navBg = navDark
     ? COLORS.dark
@@ -308,6 +334,14 @@ export function computeFrameVisuals(
     g5Vis,
     h5aOpacity,
     h5bOpacity,
+    s2HeadOp,
+    s2HeadY,
+    s2CopyOp,
+    s2CopyY,
+    s3HeadOp,
+    s3HeadY,
+    s3CopyOp,
+    s3CopyY,
     navDark,
     navBg,
     navColor,
